@@ -97,7 +97,7 @@ jobs:
           Write-Host "Production configuration created successfully."
 
       # ----------------------------------------------
-      # EF Core Migration Validation
+      # EF Core Tools
       # ----------------------------------------------
       - name: Install EF Core Tools
         shell: pwsh
@@ -111,14 +111,17 @@ jobs:
           $toolPath = Join-Path $env:USERPROFILE ".dotnet\tools"
           Add-Content -Path $env:GITHUB_PATH -Value $toolPath
 
+      # ----------------------------------------------
+      # EF Core Migration Validation
+      # ----------------------------------------------
       - name: Check Pending Model Changes
         shell: pwsh
         env:
           ASPNETCORE_ENVIRONMENT: Production
         run: |
           dotnet ef migrations has-pending-model-changes `
-              -p SmartCare.InfraStructure `
-              -s SmartCare.API
+              --project SmartCare.InfraStructure/SmartCare.InfraStructure.csproj `
+              --startup-project SmartCare.API/SmartCare.API.csproj
 
           if ($LASTEXITCODE -ne 0) {
               throw "Pending model changes detected or EF Core validation failed. Add and commit a migration before deploying."
@@ -136,14 +139,17 @@ jobs:
         run: |
           dotnet ef migrations script `
               --idempotent `
-              -p SmartCare.InfraStructure `
-              -s SmartCare.API `
-              -o migrations.sql
+              --project SmartCare.InfraStructure/SmartCare.InfraStructure.csproj `
+              --startup-project SmartCare.API/SmartCare.API.csproj `
+              --output migrations.sql
 
           if ($LASTEXITCODE -ne 0) {
               throw "Could not generate the migration script."
           }
 
+      # ----------------------------------------------
+      # Upload Migration SQL
+      # ----------------------------------------------
       - name: Upload Migration SQL
         uses: actions/upload-artifact@v4
         with:
@@ -186,8 +192,8 @@ jobs:
       # ----------------------------------------------
       # Database Migration
       # ----------------------------------------------
-      # Enable repository variable RUN_MIGRATIONS=true
-      # only when production database access is configured.
+      # Enable RUN_MIGRATIONS=true only when
+      # production database access is configured.
       - name: Apply Database Migrations
         if: vars.RUN_MIGRATIONS == 'true'
         shell: pwsh
@@ -195,8 +201,8 @@ jobs:
           ASPNETCORE_ENVIRONMENT: Production
         run: |
           dotnet ef database update `
-              -p SmartCare.InfraStructure `
-              -s SmartCare.API
+              --project SmartCare.InfraStructure/SmartCare.InfraStructure.csproj `
+              --startup-project SmartCare.API/SmartCare.API.csproj
 
           if ($LASTEXITCODE -ne 0) {
               throw "Production database migration failed. Deployment stopped."
