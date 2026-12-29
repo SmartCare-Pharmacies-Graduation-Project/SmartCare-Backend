@@ -1,0 +1,63 @@
+
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches-ignore:
+      - main
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    name: Build and Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+          cache: true
+          cache-dependency-path: '**/*.csproj'
+
+      - name: Display .NET Information
+        run: dotnet --info
+
+      - name: Restore Dependencies
+        run: dotnet restore SmartCare.API.sln
+
+      - name: Build Solution
+        run: dotnet build SmartCare.API.sln -c Release --no-restore
+
+      - name: Run Unit Tests
+        run: >
+          dotnet test SmartCare.UnitTests/SmartCare.UnitTests.csproj
+          -c Release
+          --no-build
+          --logger "trx;LogFileName=test-results.trx"
+          --results-directory TestResults
+          --collect "XPlat Code Coverage"
+          --verbosity normal
+
+      - name: Report Vulnerable Packages
+        if: always()
+        run: >
+          dotnet list SmartCare.API/SmartCare.API.csproj
+          package --vulnerable --include-transitive
+
+      - name: Upload Test Results
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-results
+          path: TestResults/
+          if-no-files-found: warn
+          retention-days: 7

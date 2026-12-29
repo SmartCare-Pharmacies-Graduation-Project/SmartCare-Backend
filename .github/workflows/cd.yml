@@ -1,0 +1,244 @@
+
+name: CD
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Never run two production deployments simultaneously.
+# Do not cancel an active deployment.
+concurrency:
+  group: production
+  cancel-in-progress: false
+
+jobs:
+
+  # --------------------------------------------------
+  # 1. Run CI before deployment
+  # --------------------------------------------------
+  ci:
+    name: CI Validation
+    uses: ./.github/workflows/ci.yml
+
+  # --------------------------------------------------
+  # 2. Deploy to MonsterASP.NET
+  # --------------------------------------------------
+  deploy:
+    name: Deploy to Production
+    needs: ci
+    if: github.ref == 'refs/heads/main'
+
+    runs-on: windows-latest
+    timeout-minutes: 20
+
+    environment:
+      name: production
+      url: http://smartcarepharmacy.tryasp.net/
+
+    steps:
+
+      # ----------------------------------------------
+      # Checkout
+      # ----------------------------------------------
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      # ----------------------------------------------
+      # Setup .NET
+      # ----------------------------------------------
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      # ----------------------------------------------
+      # Production Configuration
+      # ----------------------------------------------
+      - name: Create Production Settings
+        shell: pwsh
+        env:
+          SETTINGS: ${{ secrets.APPSETTINGS_PRODUCTION }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:SETTINGS)) {
+              throw "Secret APPSETTINGS_PRODUCTION is missing."
+          }
+
+          try {
+              $json = $env:SETTINGS | ConvertFrom-Json
+          }
+          catch {
+              throw "APPSETTINGS_PRODUCTION is not valid JSON."
+          }
+
+          if ("$($json.Delivery.CodeSecret)".Length -lt 32) {
+              throw "Delivery:CodeSecret must be at least 32 characters."
+          }
+
+          if (-not $json.ConnectionStrings.Cloud) {
+              throw "ConnectionStrings:Cloud is missing."
+          }
+
+          if (-not $json.AiCore.BaseUrl) {
+              throw "AiCore:BaseUrl is missing."
+          }
+
+          New-Item -ItemType Directory -Force -Path SmartCare.API | Out-Null
+
+          Set-Content `
+              -Path SmartCare.API/appsettings.Production.json `
+              -Value $env:SETTINGS `
+              -Encoding utf8
+
+          Write-Host "Production configuration created successfully."
+
+      # ----------------------------------------------
+      # EF Core Migration Validation
+      # ----------------------------------------------
+      - name: Install EF Core Tools
+        shell: pwsh
+        run: |
+          dotnet tool install --global dotnet-ef --version 8.0.*
+
+          if ($LASTEXITCODE -ne 0) {
+              throw "Failed to install dotnet-ef."
+          }
+
+          $toolPath = Join-Path $env:USERPROFILE ".dotnet\tools"
+          Add-Content -Path $env:GITHUB_PATH -Value $toolPath
+
+      - name: Check Pending Model Changes
+        shell: pwsh
+        env:
+          ASPNETCORE_ENVIRONMENT: Production
+        run: |
+          dotnet ef migrations has-pending-model-changes `
+              -p SmartCare.InfraStructure `
+              -s SmartCare.API
+
+          if ($LASTEXITCODE -ne 0) {
+              throw "Pending model changes detected or EF Core validation failed. Add and commit a migration before deploying."
+          }
+
+          Write-Host "No pending model changes detected."
+
+      # ----------------------------------------------
+      # Generate SQL Migration Script
+      # ----------------------------------------------
+      - name: Generate Idempotent Migration Script
+        shell: pwsh
+        env:
+          ASPNETCORE_ENVIRONMENT: Production
+        run: |
+          dotnet ef migrations script `
+              --idempotent `
+              -p SmartCare.InfraStructure `
+              -s SmartCare.API `
+              -o migrations.sql
+
+          if ($LASTEXITCODE -ne 0) {
+              throw "Could not generate the migration script."
+          }
+
+      - name: Upload Migration SQL
+        uses: actions/upload-artifact@v4
+        with:
+          name: migrations-sql
+          path: migrations.sql
+          if-no-files-found: error
+          retention-days: 7
+
+      # ----------------------------------------------
+      # Publish API
+      # ----------------------------------------------
+      - name: Publish API
+        shell: pwsh
+        run: |
+          if (Test-Path publish) {
+              Remove-Item publish -Recurse -Force
+          }
+
+          dotnet publish SmartCare.API/SmartCare.API.csproj `
+              -c Release `
+              -r win-x86 `
+              --self-contained false `
+              -o publish
+
+          if ($LASTEXITCODE -ne 0) {
+              throw "API publishing failed."
+          }
+
+      # ----------------------------------------------
+      # Remove Development Configuration
+      # ----------------------------------------------
+      - name: Remove Development Settings
+        shell: pwsh
+        run: |
+          Remove-Item publish/appsettings.Development.json `
+              -ErrorAction SilentlyContinue
+
+          Write-Host "Development settings removed."
+
+      # ----------------------------------------------
+      # Database Migration
+      # ----------------------------------------------
+      # Enable repository variable RUN_MIGRATIONS=true
+      # only when production database access is configured.
+      - name: Apply Database Migrations
+        if: vars.RUN_MIGRATIONS == 'true'
+        shell: pwsh
+        env:
+          ASPNETCORE_ENVIRONMENT: Production
+        run: |
+          dotnet ef database update `
+              -p SmartCare.InfraStructure `
+              -s SmartCare.API
+
+          if ($LASTEXITCODE -ne 0) {
+              throw "Production database migration failed. Deployment stopped."
+          }
+
+      # ----------------------------------------------
+      # Deploy to MonsterASP.NET
+      # ----------------------------------------------
+      - name: Deploy to MonsterASP.NET
+        uses: rasmusbuchholdt/simply-web-deploy@2.1.0
+        with:
+          website-name: ${{ secrets.WEBSITE_NAME }}
+          server-computer-name: ${{ secrets.SERVER_COMPUTER_NAME }}
+          server-username: ${{ secrets.SERVER_USERNAME }}
+          server-password: ${{ secrets.SERVER_PASSWORD }}
+          source-path: '\publish\'
+
+      # ----------------------------------------------
+      # Production Smoke Test
+      # ----------------------------------------------
+      - name: Smoke Test
+        shell: pwsh
+        run: |
+          $url = "http://smartcarepharmacy.tryasp.net/swagger/v1/swagger.json"
+
+          foreach ($attempt in 1..10) {
+              try {
+                  $response = Invoke-WebRequest `
+                      -Uri $url `
+                      -TimeoutSec 20 `
+                      -ErrorAction Stop
+
+                  if ($response.StatusCode -ge 200 -and $response.StatusCode -lt 300) {
+                      Write-Host "Production API is responding successfully."
+                      exit 0
+                  }
+              }
+              catch {
+                  Write-Host "Attempt $attempt failed: $($_.Exception.Message)"
+              }
+
+              Start-Sleep -Seconds 10
+          }
+
+          throw "Production API did not respond successfully after deployment."
