@@ -25,7 +25,33 @@ The SmartCare Platform is built using a strict **Clean Architecture** approach c
 *   **4. SmartCare.API (Presentation):**
     *   **Responsibility:** The entry point to the system. Handles HTTP requests and Real-time connections.
     *   **Key components:** Controllers, SignalR Hubs, Custom Middlewares (Error Handling, Rate Limiting, Input Sanitization), Dependency Injection setup.
+**🧪 5. SmartCare.UnitTests (Testing Layer)**
 
+* Responsibility: Ensures the correctness, reliability, and maintainability of the SmartCare platform by verifying business logic, application use cases, and system behavior through automated tests.
+
+* Testing Scope:
+  
+  * Domain Layer Testing: Validates entity behavior, business rules, domain invariants, value objects, and domain events.
+  * Application Layer Testing: Tests command and query handlers, business workflows, FluentValidation rules, mapping configurations, and application services.
+  * Infrastructure Layer Testing: Verifies repository implementations, Entity Framework Core configurations, data persistence, and external service integrations where applicable.
+  * API Layer Testing: Validates HTTP endpoints, controller behavior, middleware pipelines, authentication, authorization, and API response handling.
+
+* Testing Principles:
+  
+  * Isolation: Unit tests should isolate the component under test by mocking or substituting its dependencies.
+  * Deterministic Execution: Tests should produce consistent results without relying on external services or uncontrolled environmental conditions.
+  * Arrange–Act–Assert (AAA): Organizes tests into setup, execution, and verification phases.
+  * Single Responsibility: Each test should verify one specific behavior or business rule.
+  * Regression Prevention: Automated tests help ensure that new changes do not break existing functionality.
+
+* Execution: Tests are executed through the .NET testing infrastructure using the "dotnet test" command. The project is also integrated into the CI pipeline to validate code changes before deployment.
+
+* Key Objectives:
+  
+  * Detect defects early in the development lifecycle.
+  * Protect critical business workflows against regressions.
+  * Verify edge cases and failure scenarios.
+  * Maintain confidence in application changes and production releases.
 ---
 
 ## 🛠️ 2. Technology Stack & Frameworks
