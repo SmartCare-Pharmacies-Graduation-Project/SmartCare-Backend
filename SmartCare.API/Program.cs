@@ -125,6 +125,9 @@ redisOptions.EndPoints.Add(
     14242
 );
 
+builder.Services.AddSingleton<IConnectionMultiplexer>(sp =>
+    ConnectionMultiplexer.Connect(redisOptions));
+
 builder.Services.AddStackExchangeRedisCache(options =>
 {
     options.ConfigurationOptions = redisOptions;
@@ -213,8 +216,6 @@ builder.Services.AddSignalR();
 #region Event Bus Registration
 
 // Register Event Bus
-builder.Services.AddSingleton<IConnectionMultiplexer>(sp =>
-    ConnectionMultiplexer.Connect(redisConnectionString));
 builder.Services.AddSingleton<IEventBus, InMemoryEventBus>();
 builder.Services.AddScoped<IRedisCacheService, RedisCacheService>();
 builder.Services.AddScoped<IEventPublisherService, EventPublisherService>();
