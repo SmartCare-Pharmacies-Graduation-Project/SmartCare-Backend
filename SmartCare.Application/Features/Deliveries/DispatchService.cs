@@ -1,4 +1,4 @@
-using Microsoft.Extensions.Options;
+﻿using Microsoft.Extensions.Options;
 using SmartCare.Domain.Dispatch;
 using SmartCare.Domain.Entities;
 using SmartCare.Domain.Enums;
@@ -43,6 +43,11 @@ namespace SmartCare.Application.Features.Deliveries
                 {
                     if (await OfferAsync(order, null, ct) is not null) offered++;
                 }
+                catch (DomainException ex)
+                {
+                    // One order with bad data must not block every order queued behind it.
+                    System.Diagnostics.Trace.TraceWarning($"Dispatch skipped order {order.Id}: {ex.Message}");
+                }
                 catch (ConcurrencyConflictException)
                 {
                     // Another instance changed the data, so everything loaded so far is stale.
@@ -80,6 +85,9 @@ namespace SmartCare.Application.Features.Deliveries
 
             var pickup = order.Items.Select(i => i.Inventory?.Store).FirstOrDefault(s => s is not null)
                          ?? throw new DomainException("Order has no pickup store.");
+
+            if (order.Address is null)
+                throw new DomainException("Order has no delivery address.");
 
             var history = await _store.GetAssignmentsForOrderAsync(order.Id, ct);
             if (history.Any(a => a.IsActive))
