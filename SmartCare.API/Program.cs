@@ -113,18 +113,21 @@ builder.Services.AddDbContext<ApplicationDBContext>(options =>
 
 #region Connection To RedisCaching
 
-var redisConnectionString = builder.Configuration.GetConnectionString("Redis");
-
-
-if (redisConnectionString != null && redisConnectionString.StartsWith("redis://"))
+var redisOptions = new ConfigurationOptions
 {
-    redisConnectionString = redisConnectionString.Replace("redis://", "");
-}
+    User = "default",
+    Password = builder.Configuration["Redis:Password"],
+    AbortOnConnectFail = false
+};
 
-builder.Services.AddStackExchangeRedisCache(option =>
+redisOptions.EndPoints.Add(
+    "growth-endearing-playground-28135.db.redis.io",
+    14242
+);
+
+builder.Services.AddStackExchangeRedisCache(options =>
 {
-    option.Configuration = redisConnectionString;
-    option.InstanceName = "SmartCare_";
+    options.ConfigurationOptions = redisOptions;
 });
 
 #endregion
