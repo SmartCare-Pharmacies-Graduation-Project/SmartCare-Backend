@@ -1,11 +1,13 @@
 namespace SmartCare.Application.ExternalServiceInterfaces.AI.Response
 {
-    /// <param name="Unverified">Candidates the AI could not check. They must never be read as safe.</param>
+    /// <summary>
+    /// The service skips candidates it has no chemical structure for, without saying which.
+    /// An empty list therefore means "none predicted", never "proven safe".
+    /// </summary>
     public record ContradictionResult(
         string ProductId,
         int CandidatesChecked,
-        double SimilarityThreshold,
+        double ProbabilityThreshold,
         List<ContradictionResultItem> Contradictions,
-        int Total,
-        List<string>? Unverified = null);
+        int Total);
 }

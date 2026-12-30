@@ -52,9 +52,9 @@ public class AiCoreService : IAiServices
         PostJsonAsync<SimilarProductsResult>("api/v1/similarity/find",
             new SimilarityRequest(productId.ToString(), Math.Clamp(topK, 1, MaxTopK), scoreThreshold, excludeSelf), ct);
 
-    public Task<ContradictionResult> CheckContradictionsAsync(Guid productId, List<Guid> candidateIds, double similarityThreshold = 0.65, bool excludeSelf = true, CancellationToken ct = default) =>
+    public Task<ContradictionResult> CheckContradictionsAsync(Guid productId, List<Guid> candidateIds, double probabilityThreshold = 0.5, bool excludeSelf = true, CancellationToken ct = default) =>
         PostJsonAsync<ContradictionResult>("api/v1/contradictions/check",
-            new ContradictionRequest(productId, candidateIds, similarityThreshold, excludeSelf), ct);
+            new ContradictionRequest(productId, candidateIds, Math.Clamp(probabilityThreshold, 0, 1), excludeSelf), ct);
 
     public Task<AiAnswerResult> AskAIAsync(string? question, List<string>? ingredients = null, IFormFile? audio = null, CancellationToken ct = default)
     {
@@ -78,8 +78,32 @@ public class AiCoreService : IAiServices
         return SendAsync<DrugExtractionResponse>("api/v1/extract-drug", content, ct);
     }
 
-    public Task SyncCatalogAsync(bool full = false, CancellationToken ct = default) =>
-        PostJsonAsync<JsonElement>("api/v1/sync", new { full }, ct);
+    /// <summary>409 (a sync is already running) counts as success: the catalogue is being refreshed either way.</summary>
+    public async Task SyncCatalogAsync(bool full = false, CancellationToken ct = default)
+    {
+        try
+        {
+            await PostJsonAsync<JsonElement>("api/v1/sync", new { full }, ct);
+        }
+        catch (AiCoreConflictException)
+        {
+            _logger.LogInformation("AI catalogue sync already running");
+        }
+    }
+
+    public async Task<bool> IsReadyAsync(CancellationToken ct = default)
+    {
+        try
+        {
+            using var response = await _http.GetAsync("api/v1/health/ready", ct);
+            return response.IsSuccessStatusCode;
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            _logger.LogWarning(ex, "AI Core readiness check failed");
+            return false;
+        }
+    }
 
     private Task<T> PostJsonAsync<T>(string endpoint, object payload, CancellationToken ct) =>
         SendAsync<T>(endpoint, JsonContent.Create(payload, payload.GetType(), options: JsonOptions), ct);
@@ -104,11 +128,22 @@ public class AiCoreService : IAiServices
                 if (!response.IsSuccessStatusCode)
                 {
                     var body = await response.Content.ReadAsStringAsync(ct);
-                    _logger.LogError("AI Core returned {Status} for {Endpoint}", (int)response.StatusCode, endpoint);
+                    if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+                        _logger.LogCritical("AI Core rejected the configured API key ({Endpoint}). Check AiCore:ApiKey.", endpoint);
+                    else
+                        _logger.LogWarning("AI Core returned {Status} for {Endpoint}", (int)response.StatusCode, endpoint);
                     throw response.StatusCode switch
                     {
+                        // Also used when a model is not loaded, e.g. interaction checking without a checkpoint.
                         HttpStatusCode.ServiceUnavailable => new AiCoreFeatureDisabledException(endpoint, body),
-                        HttpStatusCode.BadRequest => new AiCoreValidationException(endpoint, body),
+                        HttpStatusCode.BadRequest or HttpStatusCode.RequestEntityTooLarge
+                            => new AiCoreValidationException(endpoint, body),
+                        HttpStatusCode.TooManyRequests
+                            => new AiCoreRateLimitedException(endpoint, response.Headers.RetryAfter?.Delta),
+                        HttpStatusCode.Conflict => new AiCoreConflictException(endpoint),
+                        // Our key is wrong or missing. A configuration problem, not the caller's fault.
+                        HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden
+                            => new AiCoreException($"AI Core rejected our API key ({endpoint})"),
                         _ => new AiCoreException($"AI Core error {(int)response.StatusCode} at {endpoint}")
                     };
                 }

@@ -23,6 +23,7 @@ namespace SmartCare.Application.DTOs.Product.Responses
         public string CompanyName { get; set; }
         public float DiscountPercentage { get; set; }
         public string? DosageForm { get; set; }
+        public string? Smiles { get; set; }
         public bool IsDeleted { get; set; } = false;
         public string? SideEffects { get; set; }
 

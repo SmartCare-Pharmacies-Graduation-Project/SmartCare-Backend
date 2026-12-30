@@ -19,7 +19,7 @@
 ```json
 "Delivery": { "CodeSecret": "<32+ random characters>" },
 "Ordering": { "MaxDeliveryRadiusKm": 25, "MaxParcelsPerCheckout": 3 },
-"AiCore":   { "BaseUrl": "<public URL of the AI service>/", "ApiKey": "<AI_SERVICE_API_KEY>", "TimeoutSeconds": 30 }
+"AiCore":   { "BaseUrl": "<public URL of the AI service>/", "ApiKey": "<one of the AI service API_KEYS>", "TimeoutSeconds": 30, "TriggerSync": false }
 ```
 3. Optional: repository variable `RUN_MIGRATIONS=true` to apply migrations from the pipeline (the database
    needs remote access enabled). Otherwise download the `migrations-sql` artifact and run it in WebMSSQL

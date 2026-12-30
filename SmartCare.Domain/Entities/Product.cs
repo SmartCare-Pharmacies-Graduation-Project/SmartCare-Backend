@@ -37,6 +37,8 @@ namespace SmartCare.Domain.Entities
         public bool IsAvailable { get; set; }
 
         public string? DosageForm { get; set; }
+        /// <summary>Canonical SMILES of the main active compound. The AI service needs it for interaction screening.</summary>
+        public string? Smiles { get; set; }
         public DateTime CreatedAt { get; private set; } = DateTime.UtcNow;
         public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 

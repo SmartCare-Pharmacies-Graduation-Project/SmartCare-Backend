@@ -1040,6 +1040,10 @@ namespace SmartCare.InfraStructure.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
 
+                    b.Property<string>("Smiles")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
                     b.Property<string>("Tags")
                         .IsRequired()
                         .HasMaxLength(500)

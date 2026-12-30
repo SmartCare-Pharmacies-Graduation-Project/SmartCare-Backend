@@ -12,5 +12,9 @@ namespace SmartCare.Application.DTOs.Contradictions.Response
         public string? Severity { get; set; }
         public int SeverityLevel { get; set; }
         public DateTime? PurchaseDate { get; set; }
+        /// <summary>"Database" for curated rules, "AI" for model predictions.</summary>
+        public string Source { get; set; } = "Database";
+        /// <summary>Predicted interaction probability; only set for AI results.</summary>
+        public double? Probability { get; set; }
     }
 }

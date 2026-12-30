@@ -17,6 +17,7 @@ namespace SmartCare.Application.DTOs.Product.Responses
         public float AverageRating { get; set; }
         public bool IsAvailable { get; set; }
         public string? DosageForm { get; set; }
+        public string? Smiles { get; set; }
         public int StockQuantity { get; set; }
         public int AvailableStock { get; set; }
         public List<string> ImageUrls { get; set; }
