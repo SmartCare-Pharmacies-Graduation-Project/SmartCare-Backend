@@ -35,7 +35,7 @@ namespace SmartCare.Domain.Entities
         public int FailedAttempts { get; private set; }
         public string? FailureReason { get; private set; }
 
-        public byte[] RowVersion { get; private set; } = Array.Empty<byte>();
+       public byte[] RowVersion { get; set; } = null!;
 
         public Payment() { }
 
