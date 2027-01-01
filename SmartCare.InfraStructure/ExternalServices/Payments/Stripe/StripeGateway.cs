@@ -26,7 +26,7 @@ namespace SmartCare.InfraStructure.ExternalServices.Payments.Stripe
             _refunds = new RefundService(client);
         }
 
-        public PaymentMethod Provider => PaymentMethod.Stripe;
+        public SmartCare.Domain.Enums.PaymentMethod Provider  => SmartCare.Domain.Enums.PaymentMethod.Stripe;
         public PaymentChannel Channel => PaymentChannel.Card;
 
         public async Task<PaymentSession> CreateSessionAsync(PaymentSessionRequest request, CancellationToken ct)

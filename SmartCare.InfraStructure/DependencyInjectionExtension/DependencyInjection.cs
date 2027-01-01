@@ -18,7 +18,7 @@ using Microsoft.IdentityModel.Tokens;
 using SmartCare.Application.commens;
 using SmartCare.Application.ExternalServiceInterfaces;
 using SmartCare.Application.ExternalServiceInterfaces.AI;
-using SmartCare.Application.ExternalServiceInterfaces.Payments;
+using SmartCare.InfraStructure.DependencyInjectionExtension;
 using SmartCare.Application.Handlers.ResponseHandler;
 using SmartCare.Application.Handlers.ResponsesHandler;
 using SmartCare.Application.IServices;
