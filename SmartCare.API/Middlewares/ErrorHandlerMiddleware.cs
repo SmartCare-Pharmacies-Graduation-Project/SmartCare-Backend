@@ -141,6 +141,15 @@ Stack Trace   ==> {StackTrace}
                         responseModel.Message = "AI Core validation failed.";
                         break;
 
+                    case AiCoreRateLimitedException rateLimited:
+                        responseModel.StatusCode = HttpStatusCode.ServiceUnavailable;
+                        response.StatusCode = (int)HttpStatusCode.ServiceUnavailable;
+                        if (rateLimited.RetryAfter is { } wait)
+                            response.Headers["Retry-After"] = ((int)Math.Ceiling(wait.TotalSeconds)).ToString();
+                        errorsBag["AiCore"] = new List<string> { "The AI service is busy. Try again shortly." };
+                        responseModel.Message = "AI service busy.";
+                        break;
+
                     case AiCoreException:
                         responseModel.StatusCode = HttpStatusCode.ServiceUnavailable;
                         response.StatusCode = (int)HttpStatusCode.ServiceUnavailable;

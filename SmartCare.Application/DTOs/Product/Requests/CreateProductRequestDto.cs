@@ -24,6 +24,7 @@ namespace SmartCare.Application.DTOs.Product.Requests
         public decimal Price { get; set; }
         public bool IsAvailable { get; set; } = false;
         public string? DosageForm { get; set; }
+        public string? Smiles { get; set; }
         public IFormFile MainImage { get; set; } = default!;
         public IList<IFormFile>? Images { get; set; }
     }

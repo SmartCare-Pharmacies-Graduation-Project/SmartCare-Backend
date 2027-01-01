@@ -285,8 +285,13 @@ app.MapControllers();
 
 RecurringJob.AddOrUpdate<IDispatchService>("delivery-dispatch",
     s => s.RunAsync(CancellationToken.None), Cron.Minutely());
-RecurringJob.AddOrUpdate<IAiServices>("ai-catalog-sync",
-    s => s.SyncCatalogAsync(false, CancellationToken.None), Cron.Hourly());
+// The AI service syncs itself (its own scheduler). Only trigger it from here when it runs with
+// the manual_sync flag on and its scheduler off.
+if (builder.Configuration.GetValue<bool>("AiCore:TriggerSync"))
+    RecurringJob.AddOrUpdate<IAiServices>("ai-catalog-sync",
+        s => s.SyncCatalogAsync(false, CancellationToken.None), Cron.Hourly());
+else
+    RecurringJob.RemoveIfExists("ai-catalog-sync");
 
 app.MapHub<PaymentsHub>("/hubs/payments");
 app.MapHub<ProductsHub>("/hubs/products");

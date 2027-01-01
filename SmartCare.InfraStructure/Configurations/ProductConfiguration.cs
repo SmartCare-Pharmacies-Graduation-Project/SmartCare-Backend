@@ -44,6 +44,9 @@ namespace SmartCare.InfraStructure.Configurations
             builder.Property(p => p.Contraindications)
                    .HasMaxLength(500);
 
+            builder.Property(p => p.Smiles)
+                   .HasMaxLength(2000);
+
             builder.Property(p => p.DosageForm)
                    .HasMaxLength(100);
 

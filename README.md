@@ -183,3 +183,4 @@ The API is structured around the following core controllers:
 - [Architecture](docs/ARCHITECTURE.md)
 - [Checkout and delivery](docs/CHECKOUT_AND_DELIVERY.md)
 - [CI/CD and deployment](docs/DEPLOYMENT.md)
+- [AI service integration](docs/AI_INTEGRATION.md)

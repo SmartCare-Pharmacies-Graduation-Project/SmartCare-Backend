@@ -115,7 +115,9 @@ namespace SmartCare.Application.Features.Product.Queries.GetContradictionsFromUs
                 var aiComplete = await AddAiWarningsAsync(
                     request.ProductId, userHistory.Select(x => (x.ProductId, (DateTime?)x.PurchaseDate)).ToList(),
                     processedProductIds, contradictionDetails, cancellationToken);
-                var aiNote = aiComplete ? "" : " AI screening was incomplete, so please also ask a pharmacist.";
+                var aiNote = aiComplete
+                    ? " Automated screening only covers products with chemical data, so ask a pharmacist if unsure."
+                    : " Automated screening was unavailable, so please also ask a pharmacist.";
 
                 if (!contradictionDetails.Any())
                 {
@@ -157,25 +159,28 @@ namespace SmartCare.Application.Features.Product.Queries.GetContradictionsFromUs
             var candidates = history.Select(h => h.ProductId)
                 .Where(id => id != productId && !alreadyFlagged.Contains(id))
                 .Distinct().ToList();
-            var complete = true;
+            if (candidates.Count == 0) return true;
 
             try
             {
                 foreach (var batch in candidates.Chunk(200)) // the service's limit per request
                 {
                     var ai = await _aiServices.CheckContradictionsAsync(productId, batch.ToList(), ct: ct);
-                    if (ai is null || ai.Unverified is { Count: > 0 }) complete = false;
+                    if (ai is null) return false;
 
-                    foreach (var item in ai?.Contradictions ?? [])
+                    foreach (var item in ai.Contradictions ?? [])
                     {
-                        if (!Guid.TryParse(item.Id, out var id)) continue;
+                        if (!Guid.TryParse(item.Id, out var id) || results.Any(r => r.ProductId == id)) continue;
                         var product = await _unitOfWork.Products.GetByIdAsync(id);
                         if (product is null) continue;
 
                         var detail = _mapper.Map<ContradictionDetail>(product);
-                        detail.Reason = "Automated screening suggests an opposing effect. Confirm with a pharmacist.";
-                        detail.Severity = "Unverified";
-                        detail.SeverityLevel = 1;
+                        detail.Source = "AI";
+                        detail.Probability = Math.Round(item.Probability, 2);
+                        detail.Reason = $"Predicted interaction ({item.Probability:P0}, {item.Confidence} model confidence). Confirm with a pharmacist.";
+                        detail.Severity = "AI-predicted";
+                        // "confidence" is how sure the model is, so severity comes from the probability.
+                        detail.SeverityLevel = item.Probability >= 0.85 ? 3 : item.Probability >= 0.70 ? 2 : 1;
                         detail.PurchaseDate = history.First(h => h.ProductId == id).PurchaseDate;
                         results.Add(detail);
                     }
@@ -187,7 +192,7 @@ namespace SmartCare.Application.Features.Product.Queries.GetContradictionsFromUs
                 return false;
             }
 
-            return complete;
+            return true;
         }
 
         private List<string> ParseIngredients(string? ingredients)
