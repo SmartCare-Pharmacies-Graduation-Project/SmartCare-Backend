@@ -8,5 +8,5 @@ using System.Threading.Tasks;
 
 namespace SmartCare.Application.CQRs.Payments.Commands.MarkOrderPaymentAsCashCommand0
 {
-    public record MarkOrderPaymentAsCashCommand(Guid OrderId) : IRequest<Response<bool>>;
+    public record MarkOrderPaymentAsCashCommand(Guid OrderId, string ClientId) : IRequest<Response<bool>>;
 }

@@ -224,23 +224,6 @@ namespace SmartCare.Infrastructure.Repositories
         }
 
 
-        public async Task<IEnumerable<TransactionDTO>> GetTransactionsAsync()
-        {
-            var transactions = await _context.Orders
-                .Where(o => o.Status == OrderStatus.Completed)
-                .Include(o => o.Items)
-                .AsNoTracking()
-                .Select(o => new TransactionDTO
-                {
-                    OrderId = o.Id,
-                    productIds = o.Items.Select(i => i.ProductId).ToList()
-                })
-                .Where(t => t.productIds.Any())
-                .ToListAsync();
-            return transactions;
-        }
-
-
         public IQueryable<OnlineOrder> GetTodayOnlineOrdersByStore(Guid storeId)
         {
             var today = DateTime.UtcNow.Date;

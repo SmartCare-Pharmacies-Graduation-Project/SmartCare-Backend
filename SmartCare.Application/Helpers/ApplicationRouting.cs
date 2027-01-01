@@ -187,6 +187,32 @@ namespace SmartCare.API.Helpers
         }
         #endregion
 
+        #region Payment Endpoints
+        public static class Payments
+        {
+            private const string Prefix = Rule + "payments";
+            public const string Methods = Prefix + "/methods";
+            public const string Sessions = Prefix + "/orders/{orderId:guid}/sessions";
+            public const string Status = Prefix + "/orders/{orderId:guid}";
+            public const string Cash = Prefix + "/orders/{orderId:guid}/cash";
+            public const string Offline = Prefix + "/offline";
+            public const string StripeWebhook = Prefix + "/webhooks/stripe";
+            public const string StripeWebhookLegacy = Prefix + "/stripe-webhook";
+            public const string PaymobWebhook = Prefix + "/webhooks/paymob";
+            public const string PaymobWebhookLegacy = Prefix + "/paymob-webhook";
+            public const string RefundRequired = Prefix + "/admin/refund-required";
+        }
+        #endregion
+
+        #region Recommendation Endpoints
+        public static class Recommendations
+        {
+            private const string Prefix = Rule + "admin/recommendations";
+            public const string Status = Prefix + "/model";
+            public const string Rebuild = Prefix + "/model/rebuild";
+        }
+        #endregion
+
         #region Checkout Endpoints
         public static class Checkout
         {

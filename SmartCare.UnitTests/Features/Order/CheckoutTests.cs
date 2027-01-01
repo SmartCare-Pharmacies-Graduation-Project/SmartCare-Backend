@@ -230,7 +230,7 @@ public class PlaceOrderTests
             Reservation = new Reservation { QuantityReserved = 2, Status = ReservationStatus.ReservedUntilPayment }
         });
         _store.Orders.Add(order);
-        var job = new OrderExpirationJob(_store, new SilentEvents());
+        var job = new OrderExpirationJob(_store, new SilentEvents(), new NoSessions(), TimeProvider.System);
 
         await job.ExpireAsync(order.Id);
         await job.ExpireAsync(order.Id);
@@ -238,6 +238,13 @@ public class PlaceOrderTests
         Assert.Equal(OrderStatus.Expired, order.Status);
         Assert.Equal(0, row.ReservedQuantity);
         Assert.Equal(1, _store.Saves);
+    }
+
+    private sealed class NoSessions : SmartCare.Application.Features.Payments.Services.IPaymentSessionService
+    {
+        public Task<SmartCare.Application.Handlers.ResponseHandler.Response<SmartCare.Application.Features.Payments.PaymentSessionDto>> StartAsync(string c, Guid o, PaymentChannel ch, CancellationToken ct) =>
+            throw new NotSupportedException();
+        public Task<bool> CancelOpenSessionAsync(Guid orderId, CancellationToken ct) => Task.FromResult(true);
     }
 
     private sealed class SilentEvents : Application.IServices.IEventPublisherService

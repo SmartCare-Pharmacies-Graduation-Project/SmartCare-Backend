@@ -87,6 +87,21 @@ jobs:
               throw "AiCore:BaseUrl is missing."
           }
 
+          # Payments replaced the old StripeSettings and Paymob sections.
+          $pay = $json.Payments
+          if (-not $pay) { throw "The Payments section is missing (it replaced StripeSettings and Paymob)." }
+          if ($pay.Stripe.Enabled -ne $false) {
+              foreach ($k in 'SecretKey','PublishableKey','WebhookSecret') {
+                  if (-not $pay.Stripe.$k) { throw "Payments:Stripe:$k is missing." }
+              }
+          }
+          if ($pay.Paymob.Enabled -ne $false) {
+              foreach ($k in 'SecretKey','PublicKey','HmacSecret','NotificationUrl','RedirectionUrl') {
+                  if (-not $pay.Paymob.$k) { throw "Payments:Paymob:$k is missing." }
+              }
+              if (-not $pay.Paymob.WalletIntegrationId) { throw "Payments:Paymob:WalletIntegrationId is missing." }
+          }
+
           New-Item -ItemType Directory -Force -Path SmartCare.API | Out-Null
 
           Set-Content `

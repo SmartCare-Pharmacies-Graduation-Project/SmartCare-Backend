@@ -26,6 +26,8 @@ namespace SmartCare.API.Controllers
         private readonly IMediator _mediator;
         protected MediatorController(IMediator mediator) => _mediator = mediator;
 
+        protected IMediator Mediator => _mediator;
+
         protected string UserId => User.FindFirstValue(ClaimTypes.NameIdentifier)!;
 
         protected async Task<IActionResult> Send<T>(IRequest<Response<T>> request, CancellationToken ct) =>

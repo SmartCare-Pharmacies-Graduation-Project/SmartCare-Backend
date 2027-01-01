@@ -19,6 +19,8 @@
 ```json
 "Delivery": { "CodeSecret": "<32+ random characters>" },
 "Ordering": { "MaxDeliveryRadiusKm": 25, "MaxParcelsPerCheckout": 3 },
+"Payments": { "Currency": "EGP", "SessionMinutes": 30, "Stripe": { "Enabled": true, "SecretKey": "sk_…", "PublishableKey": "pk_…", "WebhookSecret": "whsec_…" }, "Paymob": { "Enabled": true, "SecretKey": "egy_sk_…", "PublicKey": "egy_pk_…", "HmacSecret": "…", "WalletIntegrationId": 0, "NotificationUrl": "https://<api>/api/payments/webhooks/paymob", "RedirectionUrl": "https://<app>/payment/result" } },
+"Recommendations": { "MinSupportCount": 3 },
 "AiCore":   { "BaseUrl": "<public URL of the AI service>/", "ApiKey": "<one of the AI service API_KEYS>", "TimeoutSeconds": 30, "TriggerSync": false }
 ```
 3. Optional: repository variable `RUN_MIGRATIONS=true` to apply migrations from the pipeline (the database
@@ -41,3 +43,5 @@ git rm --cached SmartCare.API/appsettings.json SmartCare.API/appsettings.Develop
 - Expiry jobs scheduled by the old handlers will fail after deployment. Check the Hangfire dashboard for
   unpaid orders still holding stock.
 - If Web Deploy reports locked files, see MonsterASP's "Files are locked during deployment" help page.
+
+See [PAYMENTS.md](PAYMENTS.md) for the meaning of every payment key and [RECOMMENDATIONS.md](RECOMMENDATIONS.md) for the optional `Recommendations` tuning section.

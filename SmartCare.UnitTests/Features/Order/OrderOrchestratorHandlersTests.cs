@@ -46,7 +46,7 @@ public class OrderOrchestratorHandlersTests
         uow.SetupGet(x => x.Carts).Returns(carts.Object);
         uow.SetupGet(x => x.Orders).Returns(orders.Object);
 
-        var sut = new UpdateOrderCommandHandler(BuildConfig(), new SmartCare.Application.Handlers.ResponsesHandler.ResponseHandler(), uow.Object, Mock.Of<IBackgroundJobService>(), Mock.Of<IMapper>(), Mock.Of<ISqlLockManager>(), Mock.Of<ILogger<UpdateOrderCommandHandler>>(), Mock.Of<IPaymentGatewayFactory>(), Mock.Of<IEventPublisherService>());
+        var sut = new UpdateOrderCommandHandler(BuildConfig(), new SmartCare.Application.Handlers.ResponsesHandler.ResponseHandler(), uow.Object, Mock.Of<IBackgroundJobService>(), Mock.Of<IMapper>(), Mock.Of<ISqlLockManager>(), Mock.Of<ILogger<UpdateOrderCommandHandler>>(), Mock.Of<SmartCare.Application.Features.Payments.Services.IPaymentSessionService>(), Mock.Of<IEventPublisherService>());
 
         var result = await sut.Handle(new UpdateOrderCommand("c1", new UpdateOrderRequestDto { OrderId = order.Id, CartId = cart.Id, UpdatedOrderType = OrderType.Online }), CancellationToken.None);
 

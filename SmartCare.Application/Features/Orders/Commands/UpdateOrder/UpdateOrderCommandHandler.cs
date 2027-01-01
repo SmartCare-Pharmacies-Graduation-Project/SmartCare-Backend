@@ -5,14 +5,13 @@ using Microsoft.Extensions.Logging;
 using SmartCare.Application.commens;
 using SmartCare.Application.CQRs.Order.Extension;
 using SmartCare.Application.DTOs.Orders.Responses;
-using SmartCare.Application.ExternalServiceInterfaces.Payments;
+using SmartCare.Application.Features.Payments.Services;
 using SmartCare.Application.Handlers.ResponseHandler;
 using SmartCare.Application.IServices;
 using SmartCare.Domain.Constants;
 using SmartCare.Domain.Entities;
 using SmartCare.Domain.Enums;
 using SmartCare.Domain.IRepositories;
-using Stripe.Climate;
 using System;
 using System.Linq;
 using System.Threading;
@@ -29,7 +28,7 @@ namespace SmartCare.Application.Features.Orders.Commands.UpdateOrder
         private readonly IMapper _mapper;
         private readonly ISqlLockManager _sqlLockManager;
         private readonly ILogger<UpdateOrderCommandHandler> _logger;
-        private readonly IPaymentGatewayFactory _paymentGatewayFactory;
+        private readonly IPaymentSessionService _paymentSessions;
         private readonly IEventPublisherService _eventPublisherService;
         private readonly int OrderExpirationTimeUntilPayment;
         #endregion
@@ -45,7 +44,7 @@ namespace SmartCare.Application.Features.Orders.Commands.UpdateOrder
             IMapper mapper,
             ISqlLockManager sqlLockManager,
             ILogger<UpdateOrderCommandHandler> logger, 
-            IPaymentGatewayFactory paymentGatewayFactory, 
+            IPaymentSessionService paymentSessions, 
             IEventPublisherService eventPublisherService)
         {
             _responseHandler = responseHandler;
@@ -53,7 +52,7 @@ namespace SmartCare.Application.Features.Orders.Commands.UpdateOrder
             _backgroundJobService = backgroundJobService;
             _mapper = mapper;
             _sqlLockManager = sqlLockManager;
-            _paymentGatewayFactory = paymentGatewayFactory;
+            _paymentSessions = paymentSessions;
             OrderExpirationTimeUntilPayment = configuration.GetValue<int>("ReservationTimes:ForOrderExpirationMinutes");
             _eventPublisherService = eventPublisherService;
             _logger = logger;
@@ -311,10 +310,8 @@ namespace SmartCare.Application.Features.Orders.Commands.UpdateOrder
                 _logger.LogError($"Trying To Update or Cancel A Payment That Is Not Penidng And Its is {OldPayment.Status} For payment id {OldPayment.Id} and OrderId Is {order.Id} .");
                 return;
             }
-            // Cancelle Old Payment
-            IPaymentGetway paymentService = _paymentGatewayFactory.Resolve(OldPayment.Method);
-            await paymentService.CancelSessionAsync(OldPayment.ProviderReferenceId);
-            OldPayment.Status = PaymentStatus.Cancelled;
+            // The total may have changed, so the open payment page must not be used any more.
+            await _paymentSessions.CancelOpenSessionAsync(order.Id, CancellationToken.None);
         }
     }
 }

@@ -1,136 +1,155 @@
-﻿using SmartCare.Domain.Enums;
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
+using SmartCare.Domain.Enums;
+using SmartCare.Domain.Exceptions;
 
 namespace SmartCare.Domain.Entities
 {
+    /// <summary>
+    /// The payment of one order. There is exactly one per order; each new attempt (a new gateway session)
+    /// reuses it and raises <see cref="Version"/>, so history of attempts lives in the gateway, not here.
+    /// </summary>
     public class Payment
     {
-        /// <summary>
-        /// Gets the unique identifier for this transaction.
-        /// </summary>
         public Guid Id { get; private set; }
-
-        /// <summary>
-        /// Gets the unique identifier of the Order being Pruches.
-        /// </summary>
         public Guid OrderId { get; private set; }
-
         public Order Order { get; private set; } = default!;
-        /// <summary>
-        /// Gets the unique identifier for the associated payment intent.
-        /// </summary>
+
+        /// <summary>The gateway session this payment is waiting on. Stripe: payment intent id. Paymob: our reference.</summary>
         public string ProviderReferenceId { get; private set; } = default!;
+        /// <summary>The gateway's id of the transaction that was actually paid. Used to recognise repeated notifications.</summary>
+        public string? ProviderTransactionId { get; private set; }
 
-        /// <summary>
-        /// Gets the monetary amount of the payment.
-        /// </summary>
         public decimal Amount { get; private set; }
-
-        /// <summary>
-        /// Gets the current status of the  transaction.
-        /// </summary>
-        public PaymentStatus Status { get;  set; }
-
-        /// <summary>
-        /// Gets the name of the payment provider associated with the transaction.
-        /// </summary>
+        public string Currency { get; private set; } = "EGP";
+        public PaymentStatus Status { get; set; }
         public PaymentMethod Method { get; private set; }
 
-        /// <summary>
-        /// Gets the date and time when the transaction was initiated.
-        /// </summary>
         public DateTime CreatedAt { get; private set; }
-        /// <summary>
-        /// Gets the date and time when the transaction was Updated.
-        /// </summary>
         public DateTime? UpdatedAt { get; private set; }
-
-        /// <summary>
-        /// Gets the date and time when the transaction was completed or failed.
-        /// </summary>
-        /// <remarks>
-        /// This property is null until the transaction reaches a terminal state (completed or failed).
-        /// </remarks>
         public DateTime? CompletedAt { get; private set; }
 
-        /// <summary>
-        /// Gets or sets the client secret used for frontend payment confirmation.
-        /// </summary>
-        /// <remarks>
-        /// This value is typically provided by the payment gateway and used by the client-side
-        /// application to confirm payment intent with the payment provider.
-        /// </remarks>
+        /// <summary>Secret the browser or app needs to open the gateway's payment form.</summary>
         public string? ClientPaymentToken { get; private set; }
 
-        /// <summary>
-        /// Gets or sets the version number for concurrency control and payment update tracking.
-        /// </summary>
-        /// <remarks>
-        /// This property helps prevent race conditions when updating recharge status and
-        /// ensures proper sequencing of payment provider callbacks.
-        /// </remarks>
+        /// <summary>Attempt counter: 1 for the first gateway session, then +1 for every new one.</summary>
         public int Version { get; set; }
+        public int FailedAttempts { get; private set; }
+        public string? FailureReason { get; private set; }
+
+        public byte[] RowVersion { get; private set; } = Array.Empty<byte>();
 
         public Payment() { }
-        public Payment(Guid orderId , decimal amount , PaymentMethod provider ,string providerReferenceId, string clientPaymentToken)
+
+        /// <summary>A payment with no gateway session yet. Call <see cref="BeginSession"/> next.</summary>
+        public Payment(Guid orderId)
         {
             Id = Guid.NewGuid();
             OrderId = orderId;
+            Status = PaymentStatus.Pending;
+            CreatedAt = DateTime.UtcNow;
+            ProviderReferenceId = string.Empty;
+        }
+
+        /// <summary>Used for cash, which has no gateway session.</summary>
+        public Payment(Guid orderId, decimal amount, PaymentMethod provider, string providerReferenceId, string? clientPaymentToken)
+            : this(orderId)
+        {
             Amount = amount;
             Method = provider;
             ProviderReferenceId = providerReferenceId;
             ClientPaymentToken = clientPaymentToken;
-            Status = PaymentStatus.Pending;
-            CreatedAt = DateTime.UtcNow;
             Version = 1;
         }
 
+        public bool IsOpen => Status == PaymentStatus.Pending;
+
+        /// <summary>Whether this payment is still waiting on the session with this reference.</summary>
+        public bool IsForSession(string? reference) =>
+            !string.IsNullOrEmpty(reference) && string.Equals(ProviderReferenceId, reference, StringComparison.Ordinal);
+
+        /// <summary>Starts (or restarts) the payment on a gateway session. Not allowed once money has moved.</summary>
+        public void BeginSession(int attempt, PaymentMethod provider, decimal amount, string currency,
+            string providerReferenceId, string? clientPaymentToken, DateTime now)
+        {
+            if (Status is PaymentStatus.Completed or PaymentStatus.Refunded or PaymentStatus.RefundRequired)
+                throw new DomainException("This order is already paid.");
+            if (attempt <= Version) throw new DomainException("Attempt numbers must increase.");
+            if (amount <= 0) throw new DomainException("Amount must be positive.");
+            if (string.IsNullOrWhiteSpace(providerReferenceId)) throw new DomainException("Provider reference cannot be empty.");
+
+            Version = attempt;
+            Method = provider;
+            Amount = amount;
+            Currency = currency.ToUpperInvariant();
+            ProviderReferenceId = providerReferenceId;
+            ClientPaymentToken = clientPaymentToken;
+            Status = PaymentStatus.Pending;
+            FailedAttempts = 0;
+            FailureReason = null;
+            ProviderTransactionId = null;
+            CompletedAt = null;
+            UpdatedAt = now;
+        }
+
+        /// <summary>A card was declined, a wallet timed out... The customer may try again on the same session.</summary>
+        public void RecordFailedAttempt(string? reason, DateTime now)
+        {
+            if (Status != PaymentStatus.Pending) throw new DomainException("Only an open payment can record a failed attempt.");
+            FailedAttempts++;
+            FailureReason = reason is { Length: > 500 } ? reason[..500] : reason;
+            UpdatedAt = now;
+        }
+
+        public void Complete(string transactionId, DateTime now)
+        {
+            if (Status is not (PaymentStatus.Pending or PaymentStatus.Failed or PaymentStatus.Cancelled))
+                throw new DomainException("This payment cannot be completed.");
+            if (string.IsNullOrWhiteSpace(transactionId)) throw new DomainException("Transaction id is required.");
+            Status = PaymentStatus.Completed;
+            ProviderTransactionId = transactionId;
+            FailureReason = null;
+            CompletedAt = now;
+            UpdatedAt = now;
+        }
+
+        public void Cancel(DateTime now)
+        {
+            if (Status != PaymentStatus.Pending) throw new DomainException("Only a pending payment can be cancelled.");
+            Status = PaymentStatus.Cancelled;
+            UpdatedAt = now;
+        }
+
+        /// <summary>Money arrived for an order that can no longer be served.</summary>
+        public void MarkRefundRequired(string transactionId, DateTime now)
+        {
+            if (Status is not (PaymentStatus.Pending or PaymentStatus.Cancelled))
+                throw new DomainException("Only an unsettled payment can be marked for refund.");
+            Status = PaymentStatus.RefundRequired;
+            ProviderTransactionId = transactionId;
+            CompletedAt = now;
+            UpdatedAt = now;
+        }
+
+        public void MarkRefunded(DateTime now)
+        {
+            if (Status is not (PaymentStatus.Completed or PaymentStatus.RefundRequired))
+                throw new DomainException("Only a paid payment can be refunded.");
+            Status = PaymentStatus.Refunded;
+            UpdatedAt = now;
+        }
+
+        // Cash and counter payments settle immediately, outside the gateway flow.
         public void MarkCompleted()
         {
-            if (Status != PaymentStatus.Pending)
-                throw new Exception(
-                    "Only pending recharges can be completed."
-                );
+            if (Status != PaymentStatus.Pending) throw new DomainException("Only pending payments can be completed.");
             Status = PaymentStatus.Completed;
             CompletedAt = DateTime.UtcNow;
         }
 
         public void MarkFailed()
         {
-            if (Status != PaymentStatus.Pending)
-                throw new Exception(
-                    "Only pending recharges can be failed."
-                );
-
+            if (Status != PaymentStatus.Pending) throw new DomainException("Only pending payments can be failed.");
             Status = PaymentStatus.Failed;
             CompletedAt = DateTime.UtcNow;
         }
-
-        public void AttachProviderSession(string providerReferenceId, string clientPaymentToken)
-        {
-            if (string.IsNullOrWhiteSpace(providerReferenceId))
-                throw new Exception("Provider reference ID cannot be empty.");
-
-            if (string.IsNullOrWhiteSpace(clientPaymentToken))
-                throw new Exception("Client payment token cannot be empty.");
-
-            ProviderReferenceId = providerReferenceId;
-            ClientPaymentToken = clientPaymentToken;
-            Version++;
-        }
-
-        public void UpdatePaymentData(decimal newAmount , string providerReferenceId, string clientPaymentToken)
-        {
-            Amount = newAmount;
-            ProviderReferenceId = providerReferenceId;
-            ClientPaymentToken = clientPaymentToken;
-            Version++;
-            UpdatedAt = DateTime.UtcNow;
-        }
     }
-
 }

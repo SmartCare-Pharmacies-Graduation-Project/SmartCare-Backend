@@ -280,7 +280,7 @@ namespace SmartCare.InfraStructure.Repositories
             var products = await _context.Products
                 .Include(p => p.Images)
                 .Include(p => p.Company)
-                .Where(p => ids.Contains(p.ProductId))
+                .Where(p => ids.Contains(p.ProductId) && !p.IsDeleted && p.IsAvailable)
                 .AsNoTracking()
                 .ToListAsync();
             return products;
