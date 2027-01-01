@@ -8,6 +8,8 @@ namespace SmartCare.Domain.Enums
 {
     public enum PaymentStatus
     {
-        Pending, Completed, Failed , Refunded , Cancelled
+        Pending, Completed, Failed , Refunded , Cancelled,
+        /// <summary>Money was received for an order that can no longer be fulfilled. Must be refunded.</summary>
+        RefundRequired
     }
 }

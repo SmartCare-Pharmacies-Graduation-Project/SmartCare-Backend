@@ -34,7 +34,9 @@ namespace SmartCare.API.Middlewares
         public async Task InvokeAsync(HttpContext context)
         {
             // 🚨 Skip sanitization for Stripe Webhook (must keep RAW BODY)
-            if (context.Request.Path.Equals("/api/payments/webhook", StringComparison.OrdinalIgnoreCase))
+            // Webhook signatures are computed over the exact bytes received, so these bodies must never be rewritten.
+            if (context.Request.Path.StartsWithSegments("/api/payments/webhooks", StringComparison.OrdinalIgnoreCase)
+                || context.Request.Path.Value!.EndsWith("-webhook", StringComparison.OrdinalIgnoreCase))
             {
                 _logger.LogWarning("sanitization for Stripe Webhook");
                 await _next(context);

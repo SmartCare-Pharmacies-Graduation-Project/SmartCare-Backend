@@ -184,3 +184,6 @@ The API is structured around the following core controllers:
 - [Checkout and delivery](docs/CHECKOUT_AND_DELIVERY.md)
 - [CI/CD and deployment](docs/DEPLOYMENT.md)
 - [AI service integration](docs/AI_INTEGRATION.md)
+- [Payments (Stripe cards, Paymob wallets)](docs/PAYMENTS.md)
+- ["People also buy" recommendations](docs/RECOMMENDATIONS.md)
+- [API reference (generated)](docs/API_REFERENCE.md) — regenerate with `python3 tools/generate_api_docs.py`

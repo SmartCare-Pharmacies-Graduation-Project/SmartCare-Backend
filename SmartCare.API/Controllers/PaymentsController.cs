@@ -1,138 +1,84 @@
-﻿using MediatR;
+using System.Text;
+using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SmartCare.API.Helpers;
-using SmartCare.Application.CQRs.Payments.Commands.HandlePaymentFailedCommand;
-using SmartCare.Application.CQRs.Payments.Commands.HandlePaymentSucceededCommand;
 using SmartCare.Application.CQRs.Payments.Commands.MarkOrderPaymentAsCashCommand0;
 using SmartCare.Application.CQRs.Payments.Commands.PayOfflineCommand;
-using SmartCare.Application.CQRs.Payments.Commands.RequestpaymentSession;
 using SmartCare.Application.ExternalServiceInterfaces.Payments;
-
+using SmartCare.Application.Features.Payments;
 using SmartCare.Domain.Enums;
-using System.Text.Json;
-
+using Routes = SmartCare.API.Helpers.ApplicationRouting.Payments;
 
 namespace SmartCare.API.Controllers
 {
-    [ApiController]
-    [Route("api/payments")]
-    public sealed class PaymentsController : ControllerBase
+    public record CreatePaymentSessionRequest(PaymentChannel Channel);
+
+    /// <summary>Card payments (Stripe), mobile wallet payments (Paymob) and cash.</summary>
+    public class PaymentsController : MediatorController
     {
-        private readonly IMediator _mediator;
-        private readonly IConfiguration _configuration;
-        private readonly ILogger<PaymentsController> _logger;
-        private readonly IPaymentGatewayFactory _paymentGatewayFactory;
-        public PaymentsController(IMediator mediator, IConfiguration configuration, ILogger<PaymentsController> logger, IPaymentGatewayFactory paymentGatewayFactory)
-        {
-            _mediator = mediator;
-            _configuration = configuration;
-            _logger = logger;
-            _paymentGatewayFactory = paymentGatewayFactory;
-        }
+        private const int MaxWebhookBytes = 256 * 1024;
 
+        public PaymentsController(IMediator mediator) : base(mediator) { }
 
-        // ------------------------------------------------------
-        // ONLINE PAYMENT (PAYMENT INTENT)
-        // ------------------------------------------------------
+        /// <summary>The ways to pay, and which are available right now.</summary>
+        [Authorize, HttpGet(Routes.Methods)]
+        public Task<IActionResult> Methods(CancellationToken ct) => Send(new GetPaymentMethodsQuery(), ct);
 
         /// <summary>
-        /// Creates or updates a PaymentIntent for an order.
+        /// Opens the payment page of an order. Card: use <c>clientSecret</c> and <c>publishableKey</c> with Stripe.
+        /// Wallet: send the customer to <c>checkoutUrl</c>. Asking again resumes the open session.
         /// </summary>
-        [HttpPost("{Provider}/Purchase/{orderId:guid}")]
-        [Authorize]
-        public async Task<IActionResult> CreatePaymentIntent([FromRoute]PaymentMethod Provider,[FromRoute]Guid orderId)
+        [Authorize, HttpPost(Routes.Sessions)]
+        public Task<IActionResult> CreateSession(Guid orderId, CreatePaymentSessionRequest body, CancellationToken ct) =>
+            Send(new CreatePaymentSessionCommand(UserId, orderId, body.Channel), ct);
+
+        /// <summary>Where the payment of an order stands. Poll this after the customer returns from the payment page.</summary>
+        [Authorize, HttpGet(Routes.Status)]
+        public Task<IActionResult> Status(Guid orderId, CancellationToken ct) => Send(new GetPaymentStatusQuery(UserId, orderId), ct);
+
+        /// <summary>Pay the order on delivery, or at the pharmacy counter.</summary>
+        [Authorize, HttpPost(Routes.Cash)]
+        public Task<IActionResult> Cash(Guid orderId, CancellationToken ct) =>
+            Send(new MarkOrderPaymentAsCashCommand(orderId, UserId), ct);
+
+        /// <summary>Pharmacist: hand over a pickup order against the customer's code and take the payment.</summary>
+        [Authorize(Roles = "PHARMACIST,DASHBOARD_ADMIN"), HttpPost(Routes.Offline)]
+        public async Task<IActionResult> PayOffline([FromBody] string pickupCode) =>
+            ControllersHelperMethods.FinalResponse(await Mediator.Send(new PayOfflineCommand(pickupCode)));
+
+        /// <summary>Payments that took money for orders that could not be fulfilled and still need a refund.</summary>
+        [Authorize(Roles = "DASHBOARD_ADMIN"), HttpGet(Routes.RefundRequired)]
+        public Task<IActionResult> RefundRequired(CancellationToken ct) => Send(new GetRefundRequiredPaymentsQuery(), ct);
+
+        // ── Webhooks. Called by the gateways, so no sign-in; the signature is the proof. ──
+
+        /// <summary>Stripe endpoint. Subscribe it to payment_intent.succeeded, payment_intent.payment_failed and payment_intent.canceled.</summary>
+        [AllowAnonymous, HttpPost(Routes.StripeWebhook), HttpPost(Routes.StripeWebhookLegacy)]
+        [RequestSizeLimit(MaxWebhookBytes)]
+        public Task<IActionResult> StripeWebhook(CancellationToken ct) => Webhook(PaymentMethod.Stripe, ct);
+
+        /// <summary>Paymob "transaction processed callback". Set it as notification_url (done automatically per payment).</summary>
+        [AllowAnonymous, HttpPost(Routes.PaymobWebhook), HttpPost(Routes.PaymobWebhookLegacy)]
+        [RequestSizeLimit(MaxWebhookBytes)]
+        public Task<IActionResult> PaymobWebhook(CancellationToken ct) => Webhook(PaymentMethod.Paymob, ct);
+
+        private async Task<IActionResult> Webhook(PaymentMethod provider, CancellationToken ct)
         {
-            //var result = await _paymentService.CreateOrUpdatePaymentAsync(orderId);
-            var result = await _mediator.Send(new RequestpaymentSessionCommand(Provider,orderId));
-            return ControllersHelperMethods.FinalResponse(result);
-        }
-        /// <summary>
-        ///  Mark Order As Cash Payment
-        /// Frontend uses this when User Choose to Pay with Cash
-        /// </summary>
-        [HttpPost("mark-as-cash-payment/{orderId:guid}")]
-        [Authorize]
-        public async Task<IActionResult> MarkAsCashPaymentAsync(Guid orderId)
-        {
-            //var result = await _paymentService.MarkOrderPaymentAsCash(orderId);
-            var result = await _mediator.Send(new MarkOrderPaymentAsCashCommand(orderId));
-            return ControllersHelperMethods.FinalResponse(result);
-        }
-        // ------------------------------------------------------
-        // Payment WEBHOOK (SOURCE OF TRUTH)
-        // ------------------------------------------------------
-        [HttpGet("{provider}-webhook")]
-        [HttpPost("{provider}-webhook")]
-        [AllowAnonymous]
-        public async Task<IActionResult> WebhookAsync(string provider)
-        {
-            if (!Enum.TryParse<PaymentMethod>(provider, true, out var paymentProvider))
+            // The raw text is needed as received: the signature is computed over the exact bytes.
+            string body;
+            using (var reader = new StreamReader(Request.Body, Encoding.UTF8, leaveOpen: true))
+                body = await reader.ReadToEndAsync(ct);
+
+            var headers = Request.Headers.ToDictionary(h => h.Key, h => h.Value.ToString(), StringComparer.OrdinalIgnoreCase);
+            var query = Request.Query.ToDictionary(q => q.Key, q => q.Value.ToString(), StringComparer.OrdinalIgnoreCase);
+
+            return await Mediator.Send(new ProcessPaymentWebhookCommand(provider, new WebhookRequest(body, headers, query)), ct) switch
             {
-                _logger.LogWarning("Unknown payment provider webhook: {Provider}", provider);
-                return BadRequest("Unknown provider");
-            }
-
-            var paymentService = _paymentGatewayFactory.Resolve(paymentProvider);
-
-            var payload = await new StreamReader(Request.Body).ReadToEndAsync();
-
-            if (string.IsNullOrWhiteSpace(payload))
-                payload = JsonSerializer.Serialize(Request.Query.ToDictionary(q => q.Key, q => q.Value.ToString()));
-
-            var headers = Request.Headers.ToDictionary(h => h.Key, h => h.Value.ToString());
-
-            _logger.LogInformation("Processing {Provider} webhook. Payload: {Payload}", paymentProvider, payload);
-
-            try
-            {
-                var result = paymentService.ParseWebhook(paymentProvider, payload, headers);
-
-                if (!result.IsValid)
-                {
-                    _logger.LogWarning("Webhook validation failed: {Error}", result.Status);
-                    return BadRequest(result.Status);
-                }
-
-                if (result.Status == PaymentStatus.Failed)
-                    return ControllersHelperMethods.FinalResponse(await _mediator.Send(new HandlePaymentIntentFailedAsyncCommand(result)));
-
-                if (result.Status == PaymentStatus.Completed)
-                    return ControllersHelperMethods.FinalResponse(await _mediator.Send(new HandlePaymentSucceededAsyncCommand(result)));
-
-                return Ok();
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Unhandled webhook processing error for {Provider}", paymentProvider);
-                return Ok();
-            }
+                WebhookOutcome.Accepted => Ok(new { received = true }),
+                WebhookOutcome.Rejected => Unauthorized(),
+                _ => NotFound()
+            };
         }
-
-
-        // ------------------------------------------------------
-        // OFFLINE PAYMENT (CASH / PICKUP)
-        // ------------------------------------------------------
-
-        [HttpPost("offline")]
-        [Authorize(Roles = "Admin,Store")]
-        public async Task<IActionResult> PayOfflineAsync([FromBody] string pickupCode)
-        {
-            //var result = await _paymentService.PayOfflineAsync(pickupCode);
-            var result = await _mediator.Send(new PayOfflineCommand(pickupCode));
-            return ControllersHelperMethods.FinalResponse(result);
-        }
-
-        // ------------------------------------------------------
-        // CANCEL / REFUND
-        // ------------------------------------------------------
-
-        //[HttpPost("cancel-or-refund/{orderId:guid}")]
-        //[Authorize]
-        //public async Task<IActionResult> CancelOrRefundAsync(Guid orderId)
-        //{
-        //    var result = await _paymentService.TryCancelOrRefundAsync(orderId);
-        //    return ControllersHelperMethods.FinalResponse(result);
-        //}
     }
 }

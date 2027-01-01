@@ -1,5 +1,8 @@
 ﻿using AutoMapper;
 using MediatR;
+using Microsoft.Extensions.Options;
+using SmartCare.Application.Features.Payments.Services;
+using SmartCare.Application.Options;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using SmartCare.Application.CQRs.Payment.Extensions;
@@ -25,14 +28,20 @@ namespace SmartCare.Application.CQRs.Payments.Commands.MarkOrderPaymentAsCashCom
         private readonly ILogger<MarkOrderPaymentAsCashCommandHandler> _logger;
         private readonly int DaysUntilPickUpExpired;
         private readonly IBackgroundJobService _backgroundJobService;
+        private readonly IPaymentSessionService _paymentSessions;
+        private readonly PaymentOptions _paymentOptions;
         public MarkOrderPaymentAsCashCommandHandler(
             IConfiguration configuration,
             IUnitOfWork unitOfWork,
             IResponseHandler responseHandler,
             PaymentExtensions paymentExtensions,
             ILogger<MarkOrderPaymentAsCashCommandHandler> logger,
-            IBackgroundJobService backgroundJobService)
+            IBackgroundJobService backgroundJobService,
+            IPaymentSessionService paymentSessions,
+            IOptions<PaymentOptions> paymentOptions)
         {
+            _paymentSessions = paymentSessions;
+            _paymentOptions = paymentOptions.Value;
             _unitOfWork = unitOfWork;
             _responseHandler = responseHandler;
             _paymentExtensions = paymentExtensions;
@@ -48,12 +57,22 @@ namespace SmartCare.Application.CQRs.Payments.Commands.MarkOrderPaymentAsCashCom
 
             if (order == null)
                 return _responseHandler.Failed<bool>(SystemMessages.ORDER_NOT_FOUND);
+            if (order.ClientId != request.ClientId)
+                return _responseHandler.NotFound<bool>(SystemMessages.ORDER_NOT_FOUND);
 
             if (order.Status != OrderStatus.Pending)
                 return _responseHandler.BadRequest<bool>("Order is not payable.");
 
             // Set Payment as Cash
-            var payment = new Domain.Entities.Payment(order.Id, order.TotalPrice, PaymentMethod.Cash, $"CASH-{order.Id:N}", string.Empty);
+            // A card or wallet page may be open for this order. Close it, unless money is already on its way.
+            if (!await _paymentSessions.CancelOpenSessionAsync(order.Id, cancellationToken))
+                return _responseHandler.BadRequest<bool>("A card or wallet payment for this order is being processed. Check its status first.");
+
+            // There is one payment per order: reuse it instead of adding a second one.
+            var existing = (await _unitOfWork.Payments.GetPaymentsByOrderIdAsync(order.Id, true)).FirstOrDefault();
+            var payment = existing ?? new Domain.Entities.Payment(order.Id);
+            payment.BeginSession((existing?.Version ?? 0) + 1, PaymentMethod.Cash, order.TotalPrice,
+                _paymentOptions.Currency, $"CASH-{order.Id:N}", null, DateTime.UtcNow);
             if (order.OrderType == OrderType.Online)
             {
                 order.ChangeStatus(OrderStatus.Confirmed);
@@ -62,7 +81,7 @@ namespace SmartCare.Application.CQRs.Payments.Commands.MarkOrderPaymentAsCashCom
             {
                 order.ChangeStatus(OrderStatus.WaitingForPickup);
             }
-            await _unitOfWork.Payments.AddAsync(payment);
+            if (existing is null) await _unitOfWork.Payments.AddAsync(payment);
             order.PaymenId = payment.Id;
 
 
@@ -75,7 +94,7 @@ namespace SmartCare.Application.CQRs.Payments.Commands.MarkOrderPaymentAsCashCom
             else
             {
                 var pickupCode = RandomNumberGenerator
-                                    .GetInt32(0, 1_000_000)
+                                    .GetInt32(0, 10_000_000)
                                     .ToString("D7");
 
                 await _unitOfWork.Orders.UpdatePickupCodeHashAsync(

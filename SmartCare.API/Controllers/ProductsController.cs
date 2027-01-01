@@ -262,15 +262,15 @@ namespace SmartCare.API.Controllers
             return ControllersHelperMethods.FinalResponse(result);
         }
         /// <summary>
-        ///  Get People Also Bought Products Based On A Product Id
+        /// "People also buy": products most often bought together with this one, strongest first.
         /// </summary>
-        /// <param name="id">Product Id</param>
-        /// <param name="topN"></param>
+        /// <param name="id">Product id.</param>
+        /// <param name="topN">How many to return (default 10, at most 20).</param>
         [HttpGet(ApplicationRouting.Product.PeopleAlsoBought)]
-        [ProducesResponseType(typeof(Response<ICollection<ProductResponseDtoForClient>>), StatusCodes.Status200OK)]
-        public async Task<IActionResult> Search([FromRoute]Guid id , [FromQuery]int topN)
+        [ProducesResponseType(typeof(Response<List<PeopleAlsoBoughtItemDto>>), StatusCodes.Status200OK)]
+        public async Task<IActionResult> PeopleAlsoBought([FromRoute] Guid id, [FromQuery] int topN = 10)
         {
-            var result = await _mediator.Send(new PeopleAlsoBoughtQuery(id , topN));
+            var result = await _mediator.Send(new PeopleAlsoBoughtQuery(id, topN));
             return ControllersHelperMethods.FinalResponse(result);
         }
 

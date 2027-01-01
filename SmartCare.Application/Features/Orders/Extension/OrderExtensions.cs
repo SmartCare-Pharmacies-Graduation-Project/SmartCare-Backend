@@ -10,7 +10,6 @@ using SmartCare.Domain.Constants;
 using SmartCare.Domain.Entities;
 using SmartCare.Domain.Enums;
 using SmartCare.Domain.IRepositories;
-using Stripe.Climate;
 using System;
 using System.Collections.Generic;
 using System.Linq;

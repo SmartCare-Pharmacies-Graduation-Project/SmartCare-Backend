@@ -1,4 +1,8 @@
 ﻿using Polly;
+using Microsoft.Extensions.Options;
+using SmartCare.Application.Options;
+using SmartCare.Domain.Mining;
+using SmartCare.InfraStructure.Services.Recommendations;
 using SmartCare.Application.Features.Checkout.Engines;
 using SmartCare.Domain.Ordering;
 using SmartCare.Application.Features.Deliveries;
@@ -38,7 +42,6 @@ using Microsoft.Extensions.Logging;
 using Polly;
 using SmartCare.Application.Handlers.RoleHandler;
 using SmartCare.Application.Handlers.ClaimsHandler;
-using SmartCare.InfraStructure.Services.FP_Growth;
 
 namespace SmartCare.InfraStructure.Extensions
 {
@@ -64,8 +67,8 @@ namespace SmartCare.InfraStructure.Extensions
             services.AddScoped<IInventoryRepository, InventoryRepository>();
             services.AddScoped<IEmailVerificationRepository, EmailVerificationRepository>();
             services.AddScoped<IPaymentRepository, PaymentRepository>();
+            services.AddPayments(configuration);
             services.AddScoped<IUnitOfWork, UnitOfWork>();
-            services.AddScoped<IPaymentGatewayFactory, PaymentGatewayFactory>();
             services.AddScoped<IDeliveryRepository, DeliveryRepository>();
 
 
@@ -113,15 +116,15 @@ namespace SmartCare.InfraStructure.Extensions
             //services.AddScoped<IOrderService, OrderService>();
             //services.AddScoped<IinventoryService, InventoryService>();
             services.AddScoped<ISqlLockManager, SqlLockManager>();
-            services.AddScoped<IDataMiningService,FP_Growth >();
+            // "People also buy": FP-Growth model built from completed orders
+            services.AddOptions<MiningOptions>().Bind(configuration.GetSection("Recommendations")).ValidateOnStart();
+            services.AddSingleton<IValidateOptions<MiningOptions>, MiningOptionsValidator>();
+            services.AddScoped<IPurchaseBasketSource, PurchaseBasketSource>();
+            services.AddSingleton<IRecommendationModelProvider, CoPurchaseModelProvider>();
             // ---------- External Services ----------
             services.AddScoped<IEmailService, EmailService>();
             services.AddScoped<IImageUploaderService, ImageUploaderService>();
             services.AddScoped<IMapService, MapService>();
-            services.AddScoped<IPaymentGetway, StripeService>();
-            services.AddScoped<IPaymentGetway, PaymobService>();
-            services.Configure<PaymobSettings>(configuration.GetSection("Paymob"));
-            services.AddHttpClient<PaymobService>();
             // AI Services
             var baseUrl = configuration["AiCore:BaseUrl"]?? throw new InvalidOperationException("AiCore:BaseUrl is missing from appsettings.");
 
@@ -172,7 +175,6 @@ namespace SmartCare.InfraStructure.Extensions
             services.AddScoped<IDispatchService, DispatchService>();
 
             // ---------- Configurations ----------
-            services.Configure<StripeSettings>(configuration.GetSection("StripeSettings"));
             services.Configure<CloudinarySettings>(configuration.GetSection("cloudinary"));
             services.Configure<EmailSettings>(configuration.GetSection("EmailSettings"));
 

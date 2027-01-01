@@ -50,6 +50,18 @@ namespace SmartCare.InfraStructure.Configurations
                 .HasForeignKey<Payment>(x => x.OrderId)
                 .OnDelete(DeleteBehavior.NoAction);
 
+            builder.Property(x => x.Currency)
+                .IsRequired()
+                .HasMaxLength(3);
+            builder.Property(x => x.ProviderTransactionId).HasMaxLength(100);
+            builder.Property(x => x.FailureReason).HasMaxLength(500);
+            // Detects two requests changing the same payment at once (a webhook and a retry, for example).
+            builder.Property(x => x.RowVersion).IsRowVersion();
+
+            // A gateway transaction can settle at most one payment.
+            builder.HasIndex(p => new { p.Method, p.ProviderTransactionId })
+                .IsUnique()
+                .HasFilter("[ProviderTransactionId] IS NOT NULL");
             builder.HasIndex(p => p.OrderId).IsUnique();
             builder.HasIndex(p => p.ProviderReferenceId);
         }
